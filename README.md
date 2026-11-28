@@ -58,6 +58,7 @@ type Product struct {
 ```sh
 # create
 curl -X POST localhost:8080/api/products \
+     -H "Authorization: Bearer $API_TOKEN" \
      -H "Content-Type: application/json" \
      -d '{"product_name":"Mechanical Keyboard","description":"75% layout, hot-swap"}'
 # => 201 {"products":{"id":1,"product_name":"Mechanical Keyboard","description":"75% layout, hot-swap"}}
@@ -67,17 +68,22 @@ curl localhost:8080/api/products
 
 # update
 curl -X PUT localhost:8080/api/products/1 \
+     -H "Authorization: Bearer $API_TOKEN" \
      -H "Content-Type: application/json" \
      -d '{"product_name":"Mechanical Keyboard v2"}'
 # => 200 {"message":"The data has been successfully updated."}
 
 # delete
-curl -X DELETE localhost:8080/api/products/1
+curl -X DELETE localhost:8080/api/products/1 -H "Authorization: Bearer $API_TOKEN"
 # => 200 {"message":"Successfully deleted the data."}
 
 # not found
 curl localhost:8080/api/products/999
 # => 404 {"message":"Data not found."}
+
+# write without a valid token
+curl -X DELETE localhost:8080/api/products/1
+# => 401 {"message":"Unauthorized."}
 ```
 
 ## 🚀 Getting started
@@ -85,16 +91,26 @@ curl localhost:8080/api/products/999
 Requirements: Go 1.27+ and a MySQL or MariaDB database named `golang`.
 
 ```sh
-go mod tidy
+go mod download
+export API_TOKEN="$(openssl rand -hex 32)"   # required for POST/PUT/DELETE
 DATABASE_DSN="root:@tcp(localhost:3306)/golang?parseTime=true" go run ./cmd/server
 ```
 
-The server listens on `:8080` (Gin's default; set `PORT` to change it). If `DATABASE_DSN` is not set, it falls back to `root:@tcp(localhost:3306)/golang?parseTime=true`.
+The server listens on `:8080` (set `PORT` to change it). If `DATABASE_DSN` is not set, it falls back to `root:@tcp(localhost:3306)/golang?parseTime=true`.
+
+## 🔐 Security
+
+- Read routes are public. `POST`, `PUT` and `DELETE` need `Authorization: Bearer <API_TOKEN>`, compared in constant time. If `API_TOKEN` is unset, every write returns `401` (fail closed).
+- Request bodies are capped at 1 MB, `product_name` at 300 characters and `description` at 10,000.
+- `:id` must be numeric, and all queries are parameterized through Gorm.
+- The HTTP server sets read, write, header and idle timeouts and shuts down gracefully.
+- CI runs `go vet`, the tests and `govulncheck` on every push.
 
 ## 📁 Project structure
 
 ```
-cmd/server/main.go           router, routes, auto-migration
+cmd/server/main.go           config, auto-migration, HTTP server
+internal/server/             routes, auth, body limit, headers (+ tests)
 internal/database/           MySQL connection via Gorm (DATABASE_DSN)
 internal/product/
   product.go                 model
